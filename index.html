@@ -1,0 +1,99 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>OrbitML</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;width:min(1150px,92%);background:#0c1018;color:#eff5ff;font:15px/1.55 system-ui;--a:#be9aff}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding:24px 0;border-bottom:1px solid #293141}b{font-size:19px}small,label,footer{font:12px/1.6 monospace;color:#b5c1d7}i{color:var(--a);font-style:normal}h1{font-size:clamp(34px,5vw,58px);letter-spacing:-.05em;margin:30px 0 0}p{color:#bbcadf;margin:4px 0 24px}main{display:grid;grid-template-columns:320px 1fr;gap:20px}aside,section,article{background:#151c29;border:1px solid #2c3649;border-radius:18px;padding:21px;min-width:0}h2{font-size:17px;margin:0 0 14px}input,textarea,select,button{font:inherit;color:inherit;background:#0d131e;border:1px solid #354055;border-radius:9px;padding:11px;width:100%;margin:6px 0 14px;accent-color:var(--a)}textarea{font:13px/1.6 monospace;resize:vertical;height:195px}button{cursor:pointer;width:auto;background:#202a3b;font-size:13px;margin:0}button:hover{border-color:var(--a)}#run{background:var(--a);width:100%;font-weight:750;color:#0b1320;font-size:15px;margin:5px 0 15px}label{display:block}article{background:#101622;margin:12px 0;padding:14px;overflow-wrap:anywhere}strong{overflow-wrap:anywhere;display:block;font-size:24px;color:var(--a)}.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.stats article{margin:0;padding:10px}svg{width:100%;display:block;touch-action:manipulation}footer{padding:20px 0}em{display:block;background:var(--a);height:5px;border-radius:8px;margin-top:10px}#error{color:#ff998f}#chart{overflow:auto} @media(max-width:800px){main{grid-template-columns:1fr}aside,section{padding:14px}strong{font-size:18px}.stats article{padding:7px}textarea{height:130px}small{font-size:11px}}
+</style>
+<header><b><i>◈</i> OrbitML</b><small>ASTRA LABS　 /　 03 / MACHINE LEARNING</small></header>
+<h1>Find hidden groups<i>.</i></h1><p>Explore K-means clustering on a two-dimensional dataset.</p>
+<main><aside><h2>Workspace</h2><label>Number of groups<input type=number min=1 max=8 id=k value=3></label><label>X, Y · values from 0 to 100<textarea id=data spellcheck=false>15,20
+20,26
+10,15
+25,17
+14,30
+50,75
+42,80
+56,85
+45,65
+60,70
+80,30
+85,40
+90,25
+78,20
+73,35</textarea></label>
+<button id=run>Fit clusters　→</button><div class=row><button id=reset>Load example</button><button id=save>Export JSON ↓</button></div><div id=error role=alert></div></aside>
+<section><h2>Cluster map</h2><div id=stats class=stats></div><div id=chart></div><div id=detail></div></section></main>
+<footer><span>●　Local processing</span><span>Changes save in this browser when available</span></footer>
+<script>
+const $=id=>document.getElementById(id), colors=['#be9aff','#ffad78','#a69aff','#70c7ff','#ff84af','#d7ed78','#f3d1ff','#65e4ce']
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const fields=[...document.querySelectorAll('input,select,textarea')]
+const initial=fields.map(e=>e.value)
+let report
+function show(metrics,chart,detail,res){
+ $('stats').innerHTML=Object.entries(metrics).map(([k,v])=>'<article><small>'+k+'</small><strong>'+v+'</strong></article>').join('')
+ $('chart').innerHTML=chart
+ $('detail').innerHTML=detail
+ report=res
+}
+function render(){
+ $('error').textContent=''
+ try{
+ const lines=$('data').value.trim().split(/\n/).map(s=>s.trim()).filter(Boolean)
+ if(!lines.length||lines.length>500||$('data').value.length>50000)throw Error('Enter 1–500 lines up to 50,000 characters.')
+ compute(lines)
+ try{localStorage.setItem('OrbitML',JSON.stringify(fields.map(e=>e.value)))}catch{}
+ }catch(e){show({},'','',null);$('error').textContent=e.message}
+}
+$('save').onclick=()=>{
+ if(!report)return
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({inputs:Object.fromEntries(fields.map(f=>[f.id,f.value])),results:report},null,2)],{type:'application/json'}))
+ a.download='OrbitML.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+$('run').onclick=render
+function restore(values){fields.forEach((e,i)=>e.value=values[i]);render()}
+$('reset').onclick=()=>restore(initial)
+fields.forEach(e=>e.onchange=render)
+function compute(lines){
+ const k=Number($('k').value)
+ const points=lines.map((s,i)=>{
+ const p=s.split(',')
+ if(p.length!==2||p.some(v=>!v.trim()||!(+v>=0&&+v<=100)))throw Error('Check point '+(i+1)+'. Both coordinates must be between 0 and 100.')
+ return p.map(Number)
+ })
+ if(!Number.isInteger(k)||k<1||k>8||new Set(points.map(String)).size<k)throw Error('Choose 1–8 groups with at least one distinct point per group.')
+ const dist=([x,y],[a,b])=>(x-a)**2+(y-b)**2
+ let centers=[points[0]],labels=[],steps=0
+ const nearest=p=>Math.min(...centers.map(c=>dist(c,p)))
+ while(centers.length<k){
+ const ds=points.map(nearest)
+ centers.push(points[ds.indexOf(Math.max(...ds))])
+ }
+ const history=[]
+ while(steps<100){
+ const next=points.map(p=>centers.findIndex(c=>dist(c,p)===nearest(p)))
+ if(next.every((v,i)=>v===labels[i]))break
+ labels=next
+ centers=centers.map((c,i)=>{
+ const group=points.filter((p,j)=>labels[j]===i)
+ return group.length?[0,1].map(d=>group.reduce((s,p)=>s+p[d],0)/group.length):c
+ })
+ history.push({centers,labels});steps++
+ }
+ const loss=points.reduce((s,p,i)=>s+dist(p,centers[labels[i]]),0)
+ let chart='<svg id=plot viewBox="0 0 540 340" style="cursor:crosshair">'
+ for(let t=0;t<=100;t+=20)chart+='<path d="M'+(40+t*4.8)+' 20v280 M40 '+(300-t*2.8)+'h480" stroke="#334156"/><g fill="#acbad1" font-size="12"><text x="6" y="'+(304-t*2.8)+'">'+t+'</text><text x="'+(30+t*4.8)+'" y="322">'+t+'</text></g>'
+ points.forEach(([x,y],i)=>chart+='<circle cx="'+(40+x*4.8)+'" cy="'+(300-y*2.8)+'" r="6" fill="'+colors[labels[i]]+'" opacity=".8"><title>'+x+', '+y+' • Group '+(labels[i]+1)+'</title></circle>')
+ centers.forEach(([x,y],i)=>chart+='<path transform="translate('+(40+x*4.8)+' '+(300-y*2.8)+')" d="M0 -10L10 0 0 10 -10 0Z" fill="'+colors[i]+'" stroke="white" stroke-width="2"/>')
+ show({Points:points.length,Iterations:steps,'Error (SSE)':Math.round(loss)},chart+'</svg><small>Tap the grid to add a point. Diamonds mark centers.</small>',
+ centers.map(([x,y],i)=>'<article class=row><span style="color:'+colors[i]+'">◆ Group '+(i+1)+'</span><small>'+labels.filter(l=>l===i).length+' points · ('+x.toFixed(1)+', '+y.toFixed(1)+')</small></article>').join(''),{points,history,loss})
+ $('plot').onclick=e=>{
+ const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('plot').getScreenCTM().inverse())
+ if(p.x>=40&&p.x<=520&&p.y>=20&&p.y<=300){
+ $('data').value+='\n'+Math.round((p.x-40)/4.8)+','+Math.round((300-p.y)/2.8);render()
+ }}
+}
+
+let previous
+try{previous=JSON.parse(localStorage.getItem('OrbitML'))}catch{}
+restore(previous||initial)
+</script></html>
